@@ -10,13 +10,6 @@ import 'package:oasx/translation/i18n_content.dart';
 
 class ConfigCollectionPanel extends StatefulWidget {
   static const _compactHeaderThreshold = 220.0;
-  static const _compactFilterThreshold = 150.0;
-  static const _visibleStateFilters = [
-    HomeScriptStateFilter.all,
-    HomeScriptStateFilter.running,
-    HomeScriptStateFilter.stopped,
-    HomeScriptStateFilter.abnormal,
-  ];
 
   const ConfigCollectionPanel({
     super.key,
@@ -53,28 +46,14 @@ class _ConfigCollectionPanelState extends State<ConfigCollectionPanel> {
   static const _autoScrollEdgeExtent = 56.0;
   static const _autoScrollStep = 10.0;
 
-  /// Tracks whether the compact filter row should show the search field.
-  bool _showCompactSearch = false;
-
-  /// Controller reused when the compact search field is visible.
-  late final TextEditingController _searchController;
   final ScrollController _listScrollController = ScrollController();
   final GlobalKey _listViewportKey = GlobalKey();
   Timer? _autoScrollTimer;
   double _autoScrollDirection = 0;
 
   @override
-  void initState() {
-    super.initState();
-    _searchController = TextEditingController(
-      text: widget.controller.searchQuery.value,
-    );
-  }
-
-  @override
   void dispose() {
     _stopAutoScroll();
-    _searchController.dispose();
     _listScrollController.dispose();
     super.dispose();
   }
@@ -89,30 +68,22 @@ class _ConfigCollectionPanelState extends State<ConfigCollectionPanel> {
           if (activeDragPayload == null) {
             _stopAutoScroll();
           }
-          final scripts = widget.controller.visibleScripts;
-          final hasConfigs = widget.controller.orderedScripts.isNotEmpty;
-          final searchValue = widget.controller.searchQuery.value;
-          if (_searchController.text != searchValue) {
-            _searchController.value = TextEditingValue(
-              text: searchValue,
-              selection: TextSelection.collapsed(offset: searchValue.length),
-            );
-          }
+          final scripts = widget.controller.orderedScripts;
+          final hasConfigs = scripts.isNotEmpty;
           final listView = DragTarget<ConfigDragPayload>(
             onWillAcceptWithDetails: (_) => true,
             onMove: (details) => _handleDragMove(details.offset),
             onLeave: (_) => _stopAutoScroll(),
             builder: (context, _, __) => SizedBox.expand(
               key: _listViewportKey,
-              child: ListView.separated(
-                controller: _listScrollController,
+              child: ReorderableListView.builder(
+                scrollController: _listScrollController,
+                buildDefaultDragHandles: false,
+                onReorder: (oldIndex, newIndex) => widget.controller
+                    .reorderScripts(scripts, oldIndex, newIndex),
                 itemCount: scripts.length,
-                separatorBuilder: (_, __) => Divider(
-                  height: 1,
-                  color: Theme.of(context).colorScheme.outlineVariant,
-                ),
                 itemBuilder: (context, index) =>
-                    _buildDropTargetTile(context, scripts[index]),
+                    _buildDropTargetTile(context, scripts[index], index),
               ),
             ),
           );
@@ -120,8 +91,6 @@ class _ConfigCollectionPanelState extends State<ConfigCollectionPanel> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _buildHeader(context),
-              const SizedBox(height: 10),
-              _buildFilters(context),
               const SizedBox(height: 10),
               ExpandedOrSizedBox(
                 fillHeight: widget.fillHeight,
@@ -143,8 +112,13 @@ class _ConfigCollectionPanelState extends State<ConfigCollectionPanel> {
   }
 
   /// Wraps one config tile in the drop target used by drag-copy flows.
-  Widget _buildDropTargetTile(BuildContext context, ScriptModel script) {
+  Widget _buildDropTargetTile(
+    BuildContext context,
+    ScriptModel script,
+    int index,
+  ) {
     return DragTarget<ConfigDragPayload>(
+      key: ValueKey(script.name),
       onWillAcceptWithDetails: (details) {
         return _canAcceptPayload(script.name, details.data);
       },
@@ -163,7 +137,7 @@ class _ConfigCollectionPanelState extends State<ConfigCollectionPanel> {
         final isHighlighted = _canAcceptPayload(script.name, candidate);
         return AnimatedContainer(
           duration: const Duration(milliseconds: 160),
-          margin: const EdgeInsets.symmetric(vertical: 2),
+          margin: const EdgeInsets.symmetric(vertical: 1),
           decoration: BoxDecoration(
             color: isHighlighted
                 ? Theme.of(
@@ -178,6 +152,17 @@ class _ConfigCollectionPanelState extends State<ConfigCollectionPanel> {
             ),
           ),
           child: ConfigCollectionTile(
+            reorderHandle: ReorderableDragStartListener(
+              index: index,
+              child: const Tooltip(
+                message: '拖动排序',
+                child: SizedBox(
+                  width: 20,
+                  height: 40,
+                  child: Icon(Icons.drag_indicator_rounded, size: 16),
+                ),
+              ),
+            ),
             controller: widget.controller,
             script: script,
             onTap: () => widget.onActivateScript(script.name),
@@ -302,100 +287,6 @@ class _ConfigCollectionPanelState extends State<ConfigCollectionPanel> {
         );
       },
     );
-  }
-
-  Widget _buildFilters(BuildContext context) {
-    final filter = widget.controller.stateFilter.value;
-    final isFiltered = filter != HomeScriptStateFilter.all;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final compactFilters =
-            constraints.maxWidth <
-            ConfigCollectionPanel._compactFilterThreshold;
-        final filterButton = _FilterButton(
-          filter: filter,
-          isFiltered: isFiltered,
-          onSelected: widget.controller.setStateFilterValue,
-          stateLabel: _stateLabel,
-        );
-        if (!compactFilters) {
-          _showCompactSearch = false;
-          return Row(
-            children: [
-              Expanded(
-                child: _SearchField(
-                  controller: _searchController,
-                  onChanged: widget.controller.setSearchQuery,
-                ),
-              ),
-              const SizedBox(width: 8),
-              filterButton,
-            ],
-          );
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            if (_showCompactSearch) ...[
-              Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 280),
-                  child: _SearchField(
-                    controller: _searchController,
-                    onChanged: widget.controller.setSearchQuery,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-            ],
-            Center(
-              child: IntrinsicWidth(
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      tooltip: I18n.homeScriptSearchHint.tr,
-                      onPressed: _toggleCompactSearch,
-                      constraints: const BoxConstraints.tightFor(
-                        width: 40,
-                        height: 40,
-                      ),
-                      icon: Icon(
-                        _showCompactSearch
-                            ? Icons.search_off_rounded
-                            : Icons.search_rounded,
-                      ),
-                    ),
-                    filterButton,
-                  ],
-                ),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  /// Toggles the compact search field shown above the filter buttons.
-  void _toggleCompactSearch() {
-    if (!mounted) {
-      return;
-    }
-    setState(() {
-      _showCompactSearch = !_showCompactSearch;
-    });
-  }
-
-  String _stateLabel(HomeScriptStateFilter value) {
-    return switch (value) {
-      HomeScriptStateFilter.all => I18n.selectAll.tr,
-      HomeScriptStateFilter.running => I18n.run.tr,
-      HomeScriptStateFilter.abnormal => I18n.homeScriptAbnormal.tr,
-      HomeScriptStateFilter.stopped => I18n.stop.tr,
-      HomeScriptStateFilter.offline => I18n.homeScriptOffline.tr,
-    };
   }
 }
 
@@ -527,66 +418,6 @@ class _HeaderActions extends StatelessWidget {
               : const Icon(Icons.add_rounded),
         ),
       ],
-    );
-  }
-}
-
-class _SearchField extends StatelessWidget {
-  const _SearchField({required this.controller, required this.onChanged});
-
-  final TextEditingController controller;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return TextFormField(
-      controller: controller,
-      decoration: InputDecoration(
-        prefixIcon: const Icon(Icons.search_rounded),
-        hintText: I18n.homeScriptSearchHint.tr,
-        border: const OutlineInputBorder(),
-        isDense: true,
-      ),
-      onChanged: onChanged,
-    );
-  }
-}
-
-class _FilterButton extends StatelessWidget {
-  const _FilterButton({
-    required this.filter,
-    required this.isFiltered,
-    required this.onSelected,
-    required this.stateLabel,
-  });
-
-  final HomeScriptStateFilter filter;
-  final bool isFiltered;
-  final ValueChanged<HomeScriptStateFilter> onSelected;
-  final String Function(HomeScriptStateFilter value) stateLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox.square(
-      dimension: 40,
-      child: PopupMenuButton<HomeScriptStateFilter>(
-        padding: EdgeInsets.zero,
-        tooltip: stateLabel(filter),
-        initialValue: filter,
-        onSelected: onSelected,
-        itemBuilder: (context) => ConfigCollectionPanel._visibleStateFilters
-            .map(
-              (value) => PopupMenuItem<HomeScriptStateFilter>(
-                value: value,
-                child: Text(stateLabel(value)),
-              ),
-            )
-            .toList(),
-        icon: Icon(
-          Icons.filter_list_rounded,
-          color: isFiltered ? Theme.of(context).colorScheme.primary : null,
-        ),
-      ),
     );
   }
 }

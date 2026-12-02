@@ -16,6 +16,7 @@ class ConfigCollectionTile extends StatelessWidget {
     required this.onRename,
     required this.onExport,
     required this.onDelete,
+    this.reorderHandle,
   });
 
   static const _actionSpacing = 8.0;
@@ -27,6 +28,7 @@ class ConfigCollectionTile extends StatelessWidget {
   final VoidCallback onRename;
   final VoidCallback onExport;
   final VoidCallback onDelete;
+  final Widget? reorderHandle;
 
   @override
   Widget build(BuildContext context) {
@@ -53,16 +55,19 @@ class ConfigCollectionTile extends StatelessWidget {
           );
           return Material(
             color: rowColor,
+            borderRadius: BorderRadius.circular(14),
+            clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: isDragCopyLoading ? null : onTap,
               child: Padding(
                 padding: EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: isCompact ? 8 : 10,
+                  horizontal: 6,
+                  vertical: isCompact ? 2 : 6,
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
+                    if (reorderHandle != null) reorderHandle!,
                     if (showLinkCheckbox) ...[
                       SizedBox(
                         width: 36,
@@ -165,7 +170,7 @@ class _ScriptMeta extends StatelessWidget {
                     runSpacing: 2,
                     children: [powerButton, popupButton],
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 2),
                   ConfigCollectionScriptLabel(script: script, centered: true),
                 ],
               ),

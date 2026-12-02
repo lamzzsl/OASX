@@ -21,7 +21,6 @@ part 'script_service_auto.dart';
 part 'script_service_config.dart';
 
 class ScriptService extends GetxService {
-  // ignore: unused_field
   final _storage = GetStorage();
   final wsService = Get.find<WebSocketService>();
   final scriptModelMap = <String, ScriptModel>{}.obs;
@@ -92,19 +91,48 @@ class ScriptService extends GetxService {
         .map((e) => e.trim())
         .where((e) => e.isNotEmpty)
         .toList();
-    scriptOrderList.value = normalized;
+    final savedOrder = _storage.read(StorageKey.homeScriptOrder.name);
+    final validSet = normalized.toSet();
+    scriptOrderList.value = <String>{
+      if (savedOrder is List)
+        ...savedOrder.whereType<String>().where(validSet.contains),
+      ...normalized,
+    }.toList();
     for (final name in normalized) {
       if (!scriptModelMap.containsKey(name)) {
         addScriptModel(name);
       }
     }
-    final validSet = normalized.toSet();
     final stale = scriptModelMap.keys
         .where((e) => !validSet.contains(e))
         .toList();
     for (final name in stale) {
       deleteScriptModel(name);
     }
+  }
+
+  void reorderScripts(List<String> visibleNames, int oldIndex, int newIndex) {
+    if (oldIndex < 0 ||
+        oldIndex >= visibleNames.length ||
+        newIndex < 0 ||
+        newIndex > visibleNames.length ||
+        visibleNames.toSet().length != visibleNames.length ||
+        visibleNames.any((name) => !scriptOrderList.contains(name))) {
+      return;
+    }
+    final reordered = List<String>.of(visibleNames);
+    if (newIndex > oldIndex) newIndex--;
+    if (newIndex == oldIndex) return;
+    reordered.insert(newIndex, reordered.removeAt(oldIndex));
+    final visibleSet = visibleNames.toSet();
+    final order = scriptOrderList.toList();
+    var next = 0;
+    // Keep filtered-out instances in their existing slots.
+    for (var i = 0; i < order.length; i++) {
+      if (visibleSet.contains(order[i])) order[i] = reordered[next++];
+    }
+    _storage.write(StorageKey.homeScriptOrder.name, order);
+    scriptOrderList.value = order;
   }
 
   ScriptModel? findScriptModel(String name) {

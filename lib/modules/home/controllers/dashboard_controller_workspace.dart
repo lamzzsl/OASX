@@ -122,8 +122,12 @@ extension HomeDashboardWorkspaceX on HomeDashboardController {
     return models;
   }
 
-  List<ScriptModel> get visibleScripts {
-    return orderedScripts.where(_matchesVisibleFilter).toList();
+  void reorderScripts(List<ScriptModel> scripts, int oldIndex, int newIndex) {
+    _scriptService.reorderScripts(
+      scripts.map((script) => script.name).toList(),
+      oldIndex,
+      newIndex,
+    );
   }
 
   ScriptModel? get activeScriptModel {
@@ -195,16 +199,6 @@ extension HomeDashboardWorkspaceX on HomeDashboardController {
     };
   }
 
-  void setSearchQuery(String value) {
-    searchQuery.value = value.trim().toLowerCase();
-    _ensureActiveScript(visibleScripts);
-  }
-
-  void setStateFilterValue(HomeScriptStateFilter value) {
-    stateFilter.value = value;
-    _ensureActiveScript(visibleScripts);
-  }
-
   void setActiveScript(String scriptName) {
     final normalized = scriptName.trim();
     if (normalized.isEmpty) {
@@ -245,12 +239,12 @@ extension HomeDashboardWorkspaceX on HomeDashboardController {
       }
     }
     selectedScriptList.value = updated.toList()..sort();
-    _ensureActiveScript(visibleScripts);
+    _ensureActiveScript(orderedScripts);
   }
 
   void clearSelectedScripts() {
     selectedScriptList.clear();
-    _ensureActiveScript(visibleScripts);
+    _ensureActiveScript(orderedScripts);
   }
 
   void setActiveWorkbenchTabValue(HomeWorkbenchTab value) {
@@ -308,7 +302,7 @@ extension HomeDashboardWorkspaceX on HomeDashboardController {
   }
 
   void syncWorkspaceState() {
-    _ensureActiveScript(visibleScripts);
+    _ensureActiveScript(orderedScripts);
   }
 
   Future<void> applySelectionPowerToggle({
@@ -494,20 +488,6 @@ extension HomeDashboardWorkspaceX on HomeDashboardController {
         return argsController.updateScriptTask(target, resolvedTask, enable);
       },
     );
-  }
-
-  bool _matchesVisibleFilter(ScriptModel model) {
-    final query = searchQuery.value.trim();
-    final stateMatched =
-        stateFilter.value == HomeScriptStateFilter.all ||
-        scriptCollectionStateFor(model) == stateFilter.value;
-    if (!stateMatched) {
-      return false;
-    }
-    if (query.isEmpty) {
-      return true;
-    }
-    return model.name.toLowerCase().contains(query);
   }
 
   List<String> _resolveScopeTargets(String sourceScript) {

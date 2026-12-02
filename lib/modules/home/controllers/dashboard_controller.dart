@@ -58,13 +58,11 @@ enum HomeScriptStateFilter { all, running, abnormal, stopped, offline }
 enum HomeWorkbenchPage { scripts, workspace }
 
 /// Defines the visible home workbench tab for the active script.
-enum HomeWorkbenchTab { status, tasks, logs, stats, analysis }
+enum HomeWorkbenchTab { status, tasks, logs, stats }
 
 /// Returns whether the tab belongs to the right desktop sidebar.
 bool isHomeWorkbenchSidebarTab(HomeWorkbenchTab value) {
-  return value == HomeWorkbenchTab.stats ||
-      value == HomeWorkbenchTab.logs ||
-      value == HomeWorkbenchTab.analysis;
+  return value == HomeWorkbenchTab.stats || value == HomeWorkbenchTab.logs;
 }
 
 /// Records which workbench tab opened the task parameter editor.
@@ -89,7 +87,6 @@ List<HomeWorkbenchTab> resolveHomeWorkbenchTabs(HomeWorkbenchLayoutMode mode) {
     HomeWorkbenchTab.tasks,
     HomeWorkbenchTab.logs,
     HomeWorkbenchTab.stats,
-    HomeWorkbenchTab.analysis,
   ];
 }
 
@@ -100,11 +97,7 @@ List<HomeWorkbenchTab> resolveHomeWorkbenchSidebarTabs(
   if (mode != HomeWorkbenchLayoutMode.threePane) {
     return const [];
   }
-  return const [
-    HomeWorkbenchTab.logs,
-    HomeWorkbenchTab.stats,
-    HomeWorkbenchTab.analysis,
-  ];
+  return const [HomeWorkbenchTab.logs, HomeWorkbenchTab.stats];
 }
 
 class HomeDashboardController extends GetxController {
@@ -125,8 +118,6 @@ class HomeDashboardController extends GetxController {
   final startupLoadingMessage = ''.obs;
   final isLinkModeEnabled = false.obs;
   final linkedScriptList = <String>[].obs;
-  final searchQuery = ''.obs;
-  final stateFilter = HomeScriptStateFilter.all.obs;
   final activeScriptName = ''.obs;
   final selectedScriptList = <String>[].obs;
   final workbenchPage = HomeWorkbenchPage.scripts.obs;

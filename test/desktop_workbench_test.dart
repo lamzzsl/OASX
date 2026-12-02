@@ -14,6 +14,8 @@ import 'package:oasx/modules/home/controllers/statistics_controller.dart';
 import 'package:oasx/modules/home/models/config_model.dart';
 import 'package:oasx/modules/home/models/taskitem_model.dart';
 import 'package:oasx/modules/home/widgets/config_workbench.dart';
+import 'package:oasx/modules/home/widgets/config_collection_panel.dart';
+import 'package:oasx/modules/home/widgets/config_collection_tile.dart';
 import 'package:oasx/modules/home/widgets/desktop_workbench.dart';
 import 'package:oasx/modules/home/widgets/task_parameter_panel.dart';
 import 'package:oasx/modules/home/widgets/task_status_panel.dart';
@@ -185,6 +187,83 @@ void main() {
     },
   );
 
+  test(
+    'instance order survives refresh and restart without moving hidden rows',
+    () async {
+      await GetStorage().remove('homeScriptOrder');
+      addTearDown(() => GetStorage().remove('homeScriptOrder'));
+      setup();
+      final scripts = Get.find<ScriptService>();
+      final original = scripts.scriptOrderList.toList();
+      scripts.reorderScripts(['CDB', 'CDB-2'], 0, 2);
+      final reordered = ['CDB-2', 'CDB-1', 'CDB', ...original.skip(3)];
+      expect(scripts.scriptOrderList, reordered);
+      expect(GetStorage().read<List>('homeScriptOrder'), reordered);
+      scripts.syncScriptOrder(original.reversed);
+      expect(scripts.scriptOrderList, reordered);
+      final restarted = _Scripts();
+      restarted.syncScriptOrder([...original, 'new-instance']);
+      expect(restarted.scriptOrderList, [...reordered, 'new-instance']);
+      restarted.syncScriptOrder(original.where((name) => name != 'CDB-1'));
+      expect(
+        restarted.scriptOrderList,
+        reordered.where((name) => name != 'CDB-1'),
+      );
+      final before = scripts.scriptOrderList.toList();
+      scripts.reorderScripts(['missing'], 0, 1);
+      expect(scripts.scriptOrderList, before);
+    },
+  );
+
+  testWidgets(
+    'narrow instance cards are compact and reorder using their handle',
+    (tester) async {
+      await GetStorage().remove('homeScriptOrder');
+      addTearDown(() => GetStorage().remove('homeScriptOrder'));
+      final controller = setup();
+      await tester.pumpWidget(
+        GetMaterialApp(
+          translations: Messages(),
+          locale: const Locale('zh', 'CN'),
+          home: Scaffold(
+            body: SizedBox(
+              width: 162,
+              height: 560,
+              child: ConfigCollectionPanel(
+                controller: controller,
+                fillHeight: true,
+                loadingAddScript: false,
+                refreshingScripts: false,
+                onAddScriptTap: () {},
+                onRefreshScriptsTap: () {},
+                onActivateScript: (name) async =>
+                    controller.setActiveScript(name),
+                onTogglePower: (_, _) async {},
+                onRenameScript: (_) async {},
+                onExportScript: (_) async {},
+                onDeleteScript: (_) async {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getSize(find.byType(ConfigCollectionTile).first).height,
+        lessThan(72),
+      );
+      final handle = find.byType(ReorderableDragStartListener).first;
+      await tester.drag(handle, const Offset(0, 145));
+      await tester.pumpAndSettle();
+      expect(controller.orderedScripts.first.name, isNot('CDB'));
+      expect(controller.activeScriptName.value, 'CDB');
+      expect(GetStorage().read<List>('homeScriptOrder')!.first, isNot('CDB'));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets(
     'content-sized headers, centered distribution and horizontal overflow at 1600 and 1200',
     (tester) async {
@@ -249,7 +328,8 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(tester.getSize(strip).height, lessThanOrEqualTo(66));
+      expect(tester.getSize(strip).height, lessThanOrEqualTo(58));
+      expect(find.text('分析'), findsNothing);
       final scrollbarTheme = tester
           .widget<ScrollbarTheme>(
             find
@@ -262,10 +342,7 @@ void main() {
         scrollbarTheme.thumbColor!.resolve({WidgetState.dragged})!.a,
         greaterThan(.5),
       );
-      expect(
-        (tester.widget<ListView>(strip).padding! as EdgeInsets).bottom,
-        16,
-      );
+      expect(tester.widget<ReorderableListView>(strip).padding!.bottom, 12);
       controller.toggleLinkMode();
       await tester.pump();
       final linkCheckbox = find
@@ -282,7 +359,27 @@ void main() {
       expect(tester.widget<Checkbox>(linkCheckbox).value, isFalse);
       controller.toggleLinkMode();
       await tester.pump();
-      final scroll = tester.widget<ListView>(strip).controller!;
+      final dragHandle = find
+          .descendant(
+            of: strip,
+            matching: find.byType(ReorderableDragStartListener),
+          )
+          .first;
+      final reorderGesture = await tester.startGesture(
+        tester.getCenter(dragHandle),
+      );
+      await reorderGesture.moveBy(const Offset(30, 0));
+      await tester.pump(const Duration(milliseconds: 100));
+      await reorderGesture.moveBy(const Offset(400, 0));
+      await tester.pump(const Duration(milliseconds: 400));
+      await reorderGesture.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(controller.orderedScripts.first.name, isNot('CDB'));
+      expect(controller.activeScriptName.value, 'CDB');
+      final scroll = tester
+          .widget<ReorderableListView>(strip)
+          .scrollController!;
       final before = scroll.offset;
       await tester.tap(find.byTooltip('向右滚动'));
       await tester.pump();

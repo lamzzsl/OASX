@@ -16,7 +16,6 @@ import 'package:oasx/modules/home/widgets/task_parameter_panel.dart';
 import 'package:oasx/modules/home/widgets/task_status_panel.dart';
 import 'package:oasx/modules/home/widgets/log_center_panel.dart';
 import 'package:oasx/modules/home/widgets/statistics_panel.dart';
-import 'package:oasx/modules/home/widgets/analysis_panel.dart';
 import 'package:oasx/modules/home/widgets/workbench_sidebar_panel.dart';
 import 'package:oasx/translation/i18n_content.dart';
 
@@ -154,7 +153,7 @@ class _DesktopWorkbenchState extends State<DesktopWorkbench> {
             return Column(
               children: [
                 SizedBox(
-                  height: 66,
+                  height: 58,
                   child: DesktopScriptStrip(
                     controller: widget.controller,
                     onActivate: (name) async {
@@ -394,9 +393,7 @@ class _DesktopWorkbenchState extends State<DesktopWorkbench> {
     builder: (context, constraints) => Obx(() {
       final sideBySide = constraints.maxWidth >= 700;
       final activeTab = widget.controller.activeWorkbenchTab.value;
-      final currentTab =
-          activeTab == HomeWorkbenchTab.stats ||
-              activeTab == HomeWorkbenchTab.analysis
+      final currentTab = activeTab == HomeWorkbenchTab.stats
           ? activeTab
           : HomeWorkbenchTab.status;
       return Column(
@@ -422,21 +419,12 @@ class _DesktopWorkbenchState extends State<DesktopWorkbench> {
                   onSelected: (_) =>
                       _selectCompactTab(HomeWorkbenchTab.status, catalog: true),
                 ),
-              for (final tab in [
-                HomeWorkbenchTab.stats,
-                HomeWorkbenchTab.analysis,
-              ])
-                ChoiceChip(
-                  label: Text(
-                    (tab == HomeWorkbenchTab.stats
-                            ? I18n.homeStatsTab
-                            : I18n.homeAnalysisTab)
-                        .tr,
-                  ),
-                  showCheckmark: false,
-                  selected: currentTab == tab,
-                  onSelected: (_) => _selectCompactTab(tab),
-                ),
+              ChoiceChip(
+                label: Text(I18n.homeStatsTab.tr),
+                showCheckmark: false,
+                selected: currentTab == HomeWorkbenchTab.stats,
+                onSelected: (_) => _selectCompactTab(HomeWorkbenchTab.stats),
+              ),
             ],
           ),
           const SizedBox(height: 8),
@@ -446,9 +434,6 @@ class _DesktopWorkbenchState extends State<DesktopWorkbench> {
                 : switch (currentTab) {
                     HomeWorkbenchTab.stats => const Card(
                       child: ScriptStatisticsPanel(),
-                    ),
-                    HomeWorkbenchTab.analysis => Card(
-                      child: ScriptAnalysisPanel(scriptName: script.name),
                     ),
                     _ =>
                       sideBySide
@@ -820,16 +805,18 @@ class _DesktopScriptStripState extends State<DesktopScriptStrip> {
               controller: _scroll,
               thumbVisibility: true,
               scrollbarOrientation: ScrollbarOrientation.bottom,
-              child: ListView.separated(
+              child: ReorderableListView.builder(
                 key: const ValueKey('desktop-script-strip'),
-                controller: _scroll,
+                scrollController: _scroll,
+                buildDefaultDragHandles: false,
+                onReorder: (oldIndex, newIndex) => widget.controller
+                    .reorderScripts(scripts, oldIndex, newIndex),
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.only(bottom: 16, top: 4),
+                padding: const EdgeInsets.only(bottom: 12, top: 2),
                 itemCount: scripts.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 8),
                 itemBuilder: (context, index) {
                   final script = scripts[index];
-                  return Obx(() {
+                  return Obx(key: ValueKey(script.name), () {
                     final active =
                         widget.controller.activeScriptName.value == script.name;
                     final running = script.state.value == ScriptState.running;
@@ -857,85 +844,106 @@ class _DesktopScriptStripState extends State<DesktopScriptStrip> {
                           destinationConfig: script.name,
                         );
                       },
-                      builder: (context, candidates, _) => Material(
-                        color: active || candidates.isNotEmpty
-                            ? colors.primaryContainer
-                            : colors.surfaceContainerLow,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          side: BorderSide(
-                            color: active
-                                ? colors.primary.withValues(alpha: .4)
-                                : colors.outlineVariant,
+                      builder: (context, candidates, _) => Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: Material(
+                          color: active || candidates.isNotEmpty
+                              ? colors.primaryContainer
+                              : colors.surfaceContainerLow,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            side: BorderSide(
+                              color: active
+                                  ? colors.primary.withValues(alpha: .4)
+                                  : colors.outlineVariant,
+                            ),
                           ),
-                        ),
-                        child: InkWell(
-                          onTap: () => widget.onActivate(script.name),
-                          borderRadius: BorderRadius.circular(10),
-                          child: Padding(
-                            padding: const EdgeInsets.only(left: 10, right: 2),
-                            child: Row(
-                              children: [
-                                if (linking)
-                                  Checkbox(
-                                    value: linked,
-                                    visualDensity: VisualDensity.compact,
-                                    onChanged: (value) =>
-                                        widget.controller.setScriptLinked(
-                                          script.name,
-                                          value ?? false,
+                          child: InkWell(
+                            onTap: () => widget.onActivate(script.name),
+                            borderRadius: BorderRadius.circular(10),
+                            child: Padding(
+                              padding: const EdgeInsets.only(
+                                left: 10,
+                                right: 2,
+                              ),
+                              child: Row(
+                                children: [
+                                  ReorderableDragStartListener(
+                                    index: index,
+                                    child: const Tooltip(
+                                      message: '拖动排序',
+                                      child: SizedBox(
+                                        width: 20,
+                                        height: 32,
+                                        child: Icon(
+                                          Icons.drag_indicator_rounded,
+                                          size: 16,
                                         ),
-                                  ),
-                                ConfigStateIndicator(
-                                  state: widget.controller.scriptStateFor(
-                                    script,
-                                  ),
-                                  size: 10,
-                                ),
-                                const SizedBox(width: 8),
-                                SizedBox(
-                                  width: 132,
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        script.name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: Theme.of(
-                                          context,
-                                        ).textTheme.labelMedium,
                                       ),
-                                      const SizedBox(height: 2),
-                                      ConfigCollectionTaskPreview(
-                                        key: ValueKey(
-                                          'script-strip-task-${script.name}',
-                                        ),
-                                        script: script,
-                                        compact: true,
-                                      ),
-                                    ],
+                                    ),
                                   ),
-                                ),
-                                IconButton(
-                                  tooltip: (running ? I18n.stop : I18n.run).tr,
-                                  iconSize: 18,
-                                  onPressed:
-                                      widget.controller.isDragCopyPendingFor(
-                                        script.name,
-                                      )
-                                      ? null
-                                      : () => widget.onTogglePower(
+                                  if (linking)
+                                    Checkbox(
+                                      value: linked,
+                                      visualDensity: VisualDensity.compact,
+                                      onChanged: (value) =>
+                                          widget.controller.setScriptLinked(
+                                            script.name,
+                                            value ?? false,
+                                          ),
+                                    ),
+                                  ConfigStateIndicator(
+                                    state: widget.controller.scriptStateFor(
+                                      script,
+                                    ),
+                                    size: 10,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  SizedBox(
+                                    width: 132,
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
                                           script.name,
-                                          !running,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(
+                                            context,
+                                          ).textTheme.labelMedium,
                                         ),
-                                  icon: const Icon(
-                                    Icons.power_settings_new_rounded,
+                                        const SizedBox(height: 2),
+                                        ConfigCollectionTaskPreview(
+                                          key: ValueKey(
+                                            'script-strip-task-${script.name}',
+                                          ),
+                                          script: script,
+                                          compact: true,
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                              ],
+                                  IconButton(
+                                    tooltip:
+                                        (running ? I18n.stop : I18n.run).tr,
+                                    iconSize: 18,
+                                    onPressed:
+                                        widget.controller.isDragCopyPendingFor(
+                                          script.name,
+                                        )
+                                        ? null
+                                        : () => widget.onTogglePower(
+                                            script.name,
+                                            !running,
+                                          ),
+                                    icon: const Icon(
+                                      Icons.power_settings_new_rounded,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
